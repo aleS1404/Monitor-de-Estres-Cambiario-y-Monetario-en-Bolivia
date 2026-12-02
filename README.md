@@ -22,6 +22,23 @@ python -m pytest -q                          # suite completa
 ```
 Con `make`: `make install | data | report | notebooks | app | test`.
 
+## Cómo funciona el bot de GitHub y la aplicación
+
+El «bot» es **GitHub Actions**, no un asistente conversacional. Hay dos tareas programadas en [`.github/workflows/`](.github/workflows/), y ambas también se pueden iniciar manualmente desde la pestaña **Actions** del repositorio:
+
+| Tarea | Cuándo se ejecuta | Qué hace y dónde queda el resultado |
+|---|---|---|
+| [`collect_p2p.yml`](.github/workflows/collect_p2p.yml) | Cada hora, al minuto 5 UTC | Instala `requirements-pipeline.txt`, consulta por HTTPS las cotizaciones `/binance` y `/oficial` de DolarApi mediante `bcb_pipeline.collector`, agrega una fila con hora UTC a `data/p2p/quotes.csv` y la confirma en GitHub si cambió. Si ambas fuentes fallan, la tarea falla y no fabrica un dato. |
+| [`update.yml`](.github/workflows/update.yml) | Miércoles a las 15:00 UTC (11:00 en Bolivia) | Ejecuta `python -m bcb_pipeline update`: obtiene del listado HTML del BCB el enlace al Excel más reciente, lo descarga y reconstruye `data/processed/`. Confirma los archivos procesados que hayan cambiado. Los Excel originales de `data/raw/` no se suben al repositorio. |
+
+El flujo de datos es: **BCB y fuentes P2P → `bcb_pipeline/` → CSV procesados → `stress_monitor/` → tablero e informe**. El recolector horario acumula observaciones propias; la serie histórica de [paralelo.bo](data/external/README.md) y el TCO diario del BCB se conservan aparte, con su procedencia. El tablero lee los CSV versionados del repositorio; no ejecuta las tareas programadas ni descarga datos al abrir una página. Por eso muestra la fecha de corte y puede ir por detrás de las fuentes hasta que GitHub Actions actualice los archivos y Streamlit vuelva a desplegar el commit.
+
+**Backend.** Python, `requests` para consultas HTTP, `openpyxl` y `pandas` para leer y transformar los Excel, SQLite para el recolector local, y `numpy`, `scipy` y `statsmodels` para índices, regímenes, pronósticos y simulaciones. La señal de bolivianización usa `stress_monitor.data.bolivianizacion_neutral_change`, que elimina el efecto de valoración del tipo de cambio. Los datos DEMO son simulados y no entran en el informe.
+
+**Frontend.** [`app/streamlit_app.py`](app/streamlit_app.py) construye las ocho pantallas con Streamlit; [`app/editorial.py`](app/editorial.py) define estilos y componentes, y Plotly dibuja los gráficos interactivos. `requirements.txt` contiene las dependencias de la aplicación; `requirements-pipeline.txt` deja a las tareas de GitHub con las dependencias mínimas.
+
+**Despliegue en Streamlit Community Cloud.** Conecta la cuenta de GitHub en [share.streamlit.io](https://share.streamlit.io), selecciona este repositorio y la rama `main`, e indica `app/streamlit_app.py` como archivo principal. Streamlit instala `requirements.txt` desde la raíz. Cada cambio confirmado en GitHub vuelve a desplegar la aplicación. El tablero necesita que `data/processed/`, `data/external/`, `data/p2p/quotes.csv` y `reports/results.json` estén incluidos en el commit publicado. La creación inicial de la aplicación y su URL se gestionan desde la cuenta de Streamlit Community Cloud.
+
 Los Excel descargados en `data/raw/` no se versionan; el repositorio sí incluye los datos procesados y el informe generado. Las dos series diarias originales y su procedencia están en [`data/external/`](data/external/README.md).
 
 El Word académico toma el texto de `reports/INFORME_ACADEMICO.md` e incorpora las figuras de `reports/figures/`. Las cifras del documento corresponden al corte indicado en su portada; para actualizarlas, primero se regeneran los análisis y después se revisa el texto académico antes de volver a exportar.

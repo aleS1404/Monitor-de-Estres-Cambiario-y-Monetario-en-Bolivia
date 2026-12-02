@@ -16,10 +16,13 @@ sys.path.insert(0, str(ROOT))
 
 from stress_monitor import data, demo, forecasting as fc, gap as gp, markov as mk  # noqa: E402
 from stress_monitor import simulation as sim, stationarity as stat  # noqa: E402
-from app.editorial import VARIABLES, GOLD, MOSS, PINE, apply_theme, chart, example, masthead, note  # noqa: E402
+from app.editorial import (  # noqa: E402
+    VARIABLES, GOLD, MOSS, PINE, apply_theme, chart, concept_cards, example,
+    masthead, model_flow, note, result_card,
+)
 
 st.set_page_config(page_title="Monitor de estrés — Bolivia", page_icon="🇧🇴", layout="wide")
-COLORS = {0: "#16845e", 1: "#dfa125", 2: "#c75039"}
+COLORS = {0: "#59a892", 1: "#e5ad58", 2: "#e27d8e"}
 DISCLAIMER = ("⚠️ **Aviso:** esta herramienta es académica. Informa con probabilidades y escenarios; "
               "**no es asesoría financiera ni una predicción**.")
 PAGES = ["Semáforo del sistema", "Brecha cambiaria", "Reservas y depósitos", "Inflación",
@@ -73,8 +76,23 @@ def shade_states(fig, states: pd.Series):
 # ---------------------------------------------------------------- páginas
 def page_semaforo(m, gap_real):
     st.header("Semáforo del sistema")
-    note("¿Qué es el estrés monetario?", "Es una medida descriptiva de presión, no una calificación oficial. Combina la caída anual de reservas con el cambio de la proporción de depósitos en bolivianos calculado a un mismo tipo de cambio. Así evita confundir una conversión contable con una salida de depósitos.")
-    example("En palabras simples · caída anual de reservas", "Comparamos las reservas internacionales brutas (RIB) de un mes con las del mismo mes del año anterior. Si pasan de 4.000 a 3.600 millones de USD, bajaron 400 millones, cerca del 10 %. En el índice, una caída suma presión; por sí sola no revela por qué bajaron.")
+    concept_cards([
+        ("🟢", "Estable", "Índice bajo el percentil inicial. Significa menor presión relativa dentro de esta historia; puede haber otros riesgos."),
+        ("🟡", "Tensión", "Índice entre ambos cortes: las señales combinadas son más altas que en la mayoría de meses estables."),
+        ("🔴", "Crisis relativa", "Índice en el tramo superior de la muestra. Es una etiqueta estadística, no un diagnóstico oficial de crisis."),
+    ])
+    model_flow("Cómo nace el semáforo", [
+        ("🏦", "RIB + depósitos", "Caída anual de reservas y cambio a 6 meses de la bolivianización neutral."),
+        ("🧮", "Índice + cortes", "Estandarizamos ambas señales, promediamos y aplicamos percentiles ajustables."),
+        ("🚦", "Estado mensual", "Verde, ámbar o rojo muestran posición relativa frente a toda la historia."),
+    ])
+    with st.expander("🧸 ¿Qué miden las dos señales?"):
+        concept_cards([
+            ("🏦", "RIB", "Reservas internacionales brutas: valor de activos externos del BCB. Una caída anual suma presión al índice."),
+            ("💰", "Depósitos MN/ME", "MN son bolivianos; ME es moneda extranjera. Su proporción indica en qué moneda se mantienen los saldos."),
+            ("🪄", "Bolivianización neutral", "Calculamos el cambio manteniendo fijo el tipo de cambio; así se quita el efecto contable de valoración."),
+        ])
+        example("Ejemplo de RIB", "Si pasan de 4.000 a 3.600 millones de USD en un año, bajaron cerca del 10 %. Eso aporta presión, pero no revela por qué bajaron.")
     with st.expander("Umbrales de los estados (decisión del analista)"):
         c1, c2 = st.columns(2)
         q1 = c1.slider("Percentil de inicio de **Tensión**", 0.40, 0.80, 0.60, 0.01)
@@ -88,9 +106,9 @@ def page_semaforo(m, gap_real):
     st.markdown("#### Lectura del último mes")
     st.write("El estado resume dónde cae el índice frente a su propia historia. Los componentes **z** indican cuántas desviaciones típicas está cada señal por encima o debajo de su promedio; un valor positivo aporta más presión.")
     a, b, c = st.columns([1.2, 1, 1.6])
-    a.markdown(f"<div style='background:{COLORS[cur]};color:white;padding:18px;border-radius:12px;text-align:center'>"
+    a.markdown(f"<div style='background:{COLORS[cur]};color:#173e47;padding:18px;border-radius:22px;text-align:center;box-shadow:0 12px 26px rgba(45,93,112,.12)'>"
                f"<div style='font-size:14px'>Estado a {states.index[-1]:%b %Y}</div>"
-               f"<div style='font-size:34px;font-weight:700'>{mk.ESTADOS[cur]}</div></div>", unsafe_allow_html=True)
+               f"<div style='font-size:34px;font-weight:800'>{mk.ESTADOS[cur]}</div></div>", unsafe_allow_html=True)
     b.metric("Índice de estrés", f"{ci['indice'].iloc[-1]:.2f}")
     b.caption(f"Umbral tensión {t1:.2f} · crisis {t2:.2f}")
     comp = ci.drop(columns="indice").iloc[-1]
@@ -98,6 +116,10 @@ def page_semaforo(m, gap_real):
     componentes = comp.rename(index={"reservas": "Caída anual de reservas (RIB)",
                                    "bolivianizacion": "Cambio neutral de bolivianización (depósitos MN/ME)"})
     c.dataframe(componentes.rename("z").round(2).to_frame(), width="stretch")
+    result_card("Qué dice el color de hoy",
+                f"{mk.ESTADOS[cur]}: índice {ci['indice'].iloc[-1]:.2f}. "
+                f"Con estos cortes, tensión empieza en {t1:.2f} y crisis relativa en {t2:.2f}. "
+                "El color cambia si mueves los umbrales; es una clasificación de la muestra, no una alerta oficial.")
     st.caption("Los estados son **relativos a la historia 1989-hoy** (percentiles del índice): «Crisis» significa que el índice "
                "está en el tramo más alto de su historia, no es un diagnóstico de crisis. "
                "La brecha se analiza por separado para conservar los mismos componentes en toda la serie.")
@@ -114,7 +136,11 @@ def page_semaforo(m, gap_real):
     chart(st, fig)
 
     c1, c2 = st.columns(2)
-    note("Modelo: cadena de Markov", "Contamos cuántas veces un estado pasó a otro entre meses consecutivos. La matriz muestra esas frecuencias como probabilidades; al multiplicarla estimamos la distribución a 1, 3 y 6 meses. Es una aproximación estadística, no una predicción de crisis.")
+    model_flow("Modelo de Markov · ¿qué pasa después de cada color?", [
+        ("📅", "Estados pasados", "Tomamos pares de meses consecutivos: de qué color se pasó a cuál."),
+        ("🔁", "Matriz de transición", "Cada fila reparte en probabilidades los siguientes colores observados."),
+        ("🔮", "Horizontes", "Calculamos la distribución a 1, 3 y 6 meses bajo probabilidades constantes."),
+    ])
     probs = mk.forecast_state_probs(fit.P, cur, (1, 3, 6))
     fb = go.Figure()
     for i, name in enumerate(mk.ESTADOS):
@@ -127,6 +153,10 @@ def page_semaforo(m, gap_real):
     hm.update_layout(height=320, title="Matriz de transición mensual P (fila = desde)", yaxis_autorange="reversed",
                      margin=dict(l=10, r=10, t=40, b=10))
     chart(c2, hm)
+    result_card("Cómo leer Markov",
+                f"Desde el estado actual, el modelo asigna {probs[1][0]:.0%} a Estable, "
+                f"{probs[1][1]:.0%} a Tensión y {probs[1][2]:.0%} a Crisis relativa dentro de un mes. "
+                "Son frecuencias históricas condicionadas al estado, no certezas.")
 
     st.markdown("#### Qué significan las probabilidades")
     st.write("La letra **π (pi)** de la tabla se llama *distribución estacionaria*: es la proporción teórica de meses en cada estado si las probabilidades de transición no cambiaran durante mucho tiempo. **Permanencia media** estima cuántos meses seguidos duraría un estado. Son resultados del modelo de Markov, no porcentajes garantizados del futuro.")
@@ -147,8 +177,24 @@ def page_semaforo(m, gap_real):
 
 def page_brecha(m, d, gap_df, is_demo):
     st.header("Brecha cambiaria")
-    note("¿Qué es la brecha cambiaria?", "Es la diferencia porcentual entre el precio P2P de referencia y el tipo oficial o referencial comparable: 100 × (P2P / oficial − 1). Una brecha positiva indica que el precio anunciado en P2P está por encima de la referencia del BCB; no mide por sí sola la cantidad de dólares negociados.")
-    example("Ejemplo para explicar la brecha", "Si la referencia oficial fuese Bs 10 por dólar y la mediana P2P fuese Bs 12, la brecha sería 20 %. P2P significa <em>peer to peer</em>, intercambio entre usuarios a través de una plataforma. Aquí la serie refleja anuncios vinculados a USDT, un activo digital, y no equivale al precio de cada billete de dólar vendido en Bolivia.")
+    concept_cards([
+        ("🤝", "¿Qué es P2P?", "Intercambio entre usuarios. Aquí usamos la mediana de anuncios vinculados a USDT; no son compras ejecutadas ni billetes físicos."),
+        ("↔️", "¿Qué es la brecha?", "Diferencia porcentual entre ese precio P2P y la referencia oficial comparable: 100 × (P2P/oficial − 1)."),
+        ("🌬️", "¿Qué es disiparse?", "Una desviación de la brecha se reduce con el tiempo. Vida media es el tiempo para reducirla a la mitad bajo AR(1)."),
+    ])
+    model_flow("Del precio a la pregunta de investigación", [
+        ("💬", "Anuncios P2P", "Mediana diaria de precios anunciados para USDT."),
+        ("🏛️", "Referencia BCB", "Tipo comparable del BCB para la misma fecha."),
+        ("📏", "Brecha porcentual", "Si P2P es Bs 12 y oficial Bs 10, la brecha es 20 %."),
+    ])
+    with st.expander("🧮 Prueba la fórmula con un ejemplo hipotético"):
+        left, right = st.columns(2)
+        precio_oficial = left.slider("Referencia oficial del ejemplo (Bs/USD)", 5.0, 20.0, 10.0, 0.1)
+        precio_p2p = right.slider("Precio P2P del ejemplo (Bs/USD)", 5.0, 30.0, 12.0, 0.1)
+        brecha_ejemplo = 100 * (precio_p2p / precio_oficial - 1)
+        result_card("Brecha del ejemplo",
+                    f"100 × ({precio_p2p:.1f} ÷ {precio_oficial:.1f} − 1) = {brecha_ejemplo:+.1f} %. "
+                    "Estos precios son hipotéticos y solo enseñan cómo funciona la fórmula.")
     st.markdown("#### Tres etapas del tipo de cambio")
     st.write("El gráfico separa la venta fija del Bolsín, el valor referencial publicado entre diciembre de 2025 y mayo de 2026 y el oficial flexible desde junio de 2026. Cada línea procede del Excel semanal del BCB.")
     t = m[["tc_fijo_bolsin", "tc_referencial_venta", "tc_oficial"]]["2022":]
@@ -175,9 +221,16 @@ def page_brecha(m, d, gap_df, is_demo):
     line(fig, gap_df.index, gap_df["oficial"], "Oficial (referencia)"); line(fig, gap_df.index, gap_df["paralelo"], "Paralelo (USDT)")
     fig.update_layout(height=300, title="Oficial vs. paralelo (Bs/USD)", margin=dict(l=10, r=10, t=40, b=10))
     chart(st, fig)
+    if is_demo:
+        result_card("Vista de ejemplo", "La serie es simulada. Los resultados formales H1, H3 y H5 requieren al menos 30 días de P2P observado y aquí se ocultan.")
+        return
 
     st.markdown("#### H1 · ¿Cuánto tarda en disiparse una brecha?")
-    note("Modelo AR(1)", "Relaciona la brecha de hoy con la de ayer. El coeficiente φ (fi, persistencia) mide cuánto se arrastra el movimiento previo: cerca de 1 implica ajuste lento. Si 0 &lt; φ &lt; 1, la vida media estima cuántos días tarda una desviación en reducirse a la mitad. ADF es una prueba que revisa si la serie tiende a volver a un nivel estable en la muestra elegida.")
+    model_flow("H1 · Persistencia de la brecha", [
+        ("📆", "Brecha de ayer y hoy", "Usamos días consecutivos de la muestra que elijas."),
+        ("🌀", "AR(1) + ADF", "AR(1) mide persistencia φ; ADF comprueba evidencia de retorno a un nivel estable."),
+        ("⏳", "Vida media", "Si 0 < φ < 1, indica días para que una desviación se reduzca a la mitad."),
+    ])
     scope = st.radio("Muestra para el AR(1)", ["Régimen flexible (desde 29-jun-2026)", "Toda la serie"], horizontal=True)
     g = gap_df["brecha_pct"]
     if scope.startswith("Régimen"):
@@ -193,6 +246,11 @@ def page_brecha(m, d, gap_df, is_demo):
         c[1].metric("Vida media de la brecha", f"{r['vida_media']:.1f} días" if np.isfinite(r["vida_media"]) else "∞")
         c[2].metric("Brecha media de largo plazo", f"{r['media_larga']:.2f}%")
         c[3].metric("ADF (p)", f"{r['adf']['p_valor']:.3f}", "estacionaria" if r["adf"]["estacionaria_5%"] else "no estacionaria", delta_color="off")
+        result_card("Lectura de H1",
+                    f"φ = {r['phi']:.3f}; "
+                    + (f"la mitad de una desviación tarda unos {r['vida_media']:.1f} días bajo el modelo. "
+                       if np.isfinite(r['vida_media']) else "el modelo no da una vida media finita. ")
+                    + f"ADF p = {r['adf']['p_valor']:.3g}. La vida media se refiere a una desviación, no a que la brecha total llegue a cero.")
         note("¿Qué es la brecha y banda esperada?", "La línea muestra cada brecha observada. La franja marca un rango habitual alrededor del promedio de largo plazo calculado por el AR(1), usando su variación estimada. No es un límite oficial ni un pronóstico preciso para cada día. Si la línea sale de la franja, el dato es poco habitual para ese modelo; no demuestra una crisis.")
         fg = go.Figure(); lo, hi = r["banda95"]
         fg.add_hrect(y0=lo, y1=hi, fillcolor=MOSS, opacity=0.16, line_width=0)
@@ -200,7 +258,11 @@ def page_brecha(m, d, gap_df, is_demo):
         fg.update_layout(height=300, title="Brecha (%) y banda esperada al 95% (AR(1))", margin=dict(l=10, r=10, t=40, b=10))
         chart(st, fg)
     st.markdown("#### H5 · ¿Qué mercado se mueve primero?")
-    note("Correlación cruzada y prueba de Granger", "Comparamos variaciones diarias del precio P2P y del oficial en días hábiles. Las barras miden asociación a distintos rezagos; k positivo significa que el P2P aparece antes. La prueba de Granger pregunta si los retornos pasados de una serie mejoran la predicción de la otra, sin demostrar causalidad económica.")
+    model_flow("H5 · ¿Qué serie se adelanta?", [
+        ("📈", "Retornos diarios", "Cambios relativos de P2P y oficial en días hábiles comunes."),
+        ("🔎", "Rezagos + Granger", "Comparamos movimientos desplazados y poder predictivo adicional."),
+        ("🧭", "Adelanto observado", "k positivo apunta a P2P antes del oficial; no demuestra causalidad."),
+    ])
     ll = gp.lead_lag(gap_df["paralelo"], gap_df["oficial"])
     if ll["ok"]:
         cc = ll["cc"]; fl = go.Figure(go.Bar(x=cc["k"], y=cc["corr"], marker_color=MOSS))
@@ -209,6 +271,15 @@ def page_brecha(m, d, gap_df, is_demo):
         chart(st, fl)
         fwd = ll.get("granger_par→of", {}).get(1)
         rev = ll.get("granger_of→par", {}).get(1)
+        lead = ("P2P aparece antes del oficial" if ll["rezago_max"] > 0 else
+                "el oficial aparece antes del P2P" if ll["rezago_max"] < 0 else
+                "ambas series se mueven el mismo día")
+        result_card("Lectura de H5",
+                    f"La mayor asociación aparece en k={ll['rezago_max']:+d} día(s) hábil(es), "
+                    f"con correlación {ll['corr_max']:.2f}: {lead} en este rezago. "
+                    + (f"Granger P2P→oficial p={fwd:.3g}; un p pequeño indica predicción adicional. "
+                       if fwd is not None else "")
+                    + "El adelanto no demuestra causalidad económica.")
         if fwd is not None and rev is not None:
             st.write("**Resultado H5.** Una correlación alta señala movimientos relacionados al rezago indicado. Un valor p pequeño en Granger indica capacidad predictiva adicional en esta muestra; puede reflejar horarios de publicación u otros factores comunes.")
             st.caption(f"H5: {ll['n']} retornos hábiles, k={ll['rezago_max']}, correlación={ll['corr_max']:.3f}; "
@@ -217,22 +288,40 @@ def page_brecha(m, d, gap_df, is_demo):
     else:
         st.caption(ll["motivo"])
     st.markdown("#### H3 · ¿Cambió la volatilidad del P2P?")
-    note("Desviación típica y prueba de Levene", "Volatilidad es cuánto varían los retornos diarios, no el nivel del dólar. Comparamos antes y después del 29 de junio de 2026 dentro de un tramo de mediana P2P con metodología comparable. Levene prueba si las dispersiones difieren; el resultado describe asociación temporal, no atribuye la causa al cambio oficial.")
+    model_flow("H3 · Comparar variabilidad", [
+        ("〰️", "Retornos P2P", "Cambios diarios de una mediana con metodología comparable."),
+        ("⚖️", "Antes vs. después", "Comparamos dispersión a ambos lados del 29 de junio de 2026 con Levene."),
+        ("📊", "Razón y valor p", "Razón > 1 señala mayor variabilidad después; p evalúa igualdad de varianzas."),
+    ])
     ret = gp.daily_returns(gap_df["paralelo"])
     ret = ret[(ret.index >= "2026-05-04") & (ret.index <= "2026-09-03")]
     vol = gp.volatility_by_regime(ret, str(data.FECHA_FLEXIBLE.date()))
     if vol["ok"]:
+        result_card("Lectura de H3",
+                    f"La volatilidad diaria pasó de {vol['sd_antes']:.2%} a {vol['sd_despues']:.2%}; "
+                    f"razón {vol['razon']:.2f} y Levene p={vol['levene_p']:.3g}. "
+                    "Describe una diferencia entre períodos; no atribuye su causa al cambio oficial.")
         st.write("**Resultado H3.** La razón compara la dispersión después frente a antes; mayor que 1 significa más variabilidad. El valor p de Levene evalúa si la diferencia es compatible con varianzas iguales.")
         st.caption(f"H3, mediana P2P con método comparable (4-may a 3-sep-2026): "
                    f"σ diaria antes {vol['sd_antes']:.2%} (n={vol['n_antes']}), "
                    f"después {vol['sd_despues']:.2%} (n={vol['n_despues']}), "
                    f"razón {vol['razon']:.2f}; Levene p={vol['levene_p']:.3g}.")
+    else:
+        st.info("H3 aún no tiene suficientes retornos diarios comparables antes y después del cambio de régimen.")
 
 
 def page_reservas(m):
     st.header("Reservas y depósitos")
-    note("Qué se observa aquí", "Las reservas internacionales brutas (RIB) son activos externos que mantiene el BCB, como divisas, oro monetario y otros activos de reserva. Se expresan en millones de USD para poder sumarlos y compararlos; no significan solo billetes de dólar guardados. Los depósitos son saldos que personas y empresas mantienen en bancos; los depósitos en moneda extranjera están denominados en divisas. La base monetaria incluye dinero emitido y reservas bancarias, y el IPC resume precios de consumo.")
-    example("Reservas en palabras simples", "Si el BCB informa RIB de 4.000 millones de USD, comunica el valor total de esos activos externos expresado en dólares. Un cambio en la cifra puede deberse a movimientos de activos, pagos o valoración; el tablero no afirma automáticamente que se vendieron dólares para defender el tipo de cambio.")
+    concept_cards([
+        ("🏦", "RIB", "Valor de divisas, oro monetario y otros activos externos del BCB; no equivale a billetes guardados."),
+        ("💰", "Depósitos ME", "Saldos bancarios denominados en moneda extranjera. Su cambio describe el monto, no la causa."),
+        ("🪙", "Base monetaria", "Dinero emitido y reservas bancarias en el BCB, expresado en bolivianos."),
+    ])
+    model_flow("Pronóstico mensual", [
+        ("🗓️", "Serie del BCB", "Eliges RIB, depósitos ME, base monetaria o IPC y un horizonte."),
+        ("🧩", "SARIMA", "Aprende dependencia entre meses y, si ayuda, patrones de 12 meses."),
+        ("📈", "Pronóstico + banda", "La línea es la estimación y la franja un intervalo bajo el modelo."),
+    ])
     opts = {"rib": "Reservas internacionales brutas", "depositos_me": "Depósitos en moneda extranjera",
             "base_monetaria": "Base monetaria", "ipc": "IPC"}
     c1, c2 = st.columns([2, 1])
@@ -249,6 +338,10 @@ def page_reservas(m):
     line(fig, f.index, f["media"], "Pronóstico SARIMA", line=dict(color=GOLD))
     fig.update_layout(height=380, title=f"{data.NOMBRES[col]} — SARIMA{r['order']}x{r['sorder']}", margin=dict(l=10, r=10, t=40, b=10))
     chart(st, fig)
+    result_card("Qué proyecta SARIMA",
+                f"Para {opts[col].lower()}, el último dato observado es {y.iloc[-1]:,.1f} y la estimación a "
+                f"{steps} meses es {f['media'].iloc[-1]:,.1f} ({selected[3]}). "
+                "La franja muestra incertidumbre bajo el modelo; cambios de régimen pueden dejarla corta.")
     dg = r["diag"]
     st.write("**Diagnóstico del modelo.** Ljung–Box revisa si aún quedan patrones temporales en los errores; Jarque–Bera examina su forma. Un valor p bajo advierte que los supuestos del pronóstico o de sus intervalos pueden fallar.")
     st.caption(f"Diagnóstico: Ljung-Box p(12)={dg['ljung_box_p_12']:.3f}, p(24)={dg['ljung_box_p_24']:.3f}; Jarque-Bera p={dg['jarque_bera_p']:.3g}. "
@@ -265,7 +358,11 @@ def page_reservas(m):
 
     if col == "rib":
         st.subheader("Probabilidad de que las reservas crucen un umbral (Monte Carlo, GBM)")
-        note("Modelo de escenarios: Monte Carlo", "El movimiento browniano geométrico (GBM) genera miles de trayectorias posibles a partir de la variación histórica reciente de RIB. Un umbral es una línea de referencia elegida por el usuario para preguntar «¿qué proporción de trayectorias cae por debajo?». No es un mínimo oficial ni un pronóstico. El modelo supone volatilidad estable y no incorpora decisiones de política futuras.")
+        model_flow("Escenario de reservas", [
+            ("🏦", "RIB reciente", "Se estiman variación media y volatilidad mensual históricas."),
+            ("🎲", "GBM + Monte Carlo", "Se dibujan muchas trayectorias posibles hasta el mes elegido."),
+            ("🎯", "Cruce de umbral", "Se cuenta qué parte termina o pasa alguna vez bajo tu línea de referencia."),
+        ])
         example("Ejemplo de umbral", "Si eliges 3.500 millones de USD y seis meses, el simulador cuenta cuántas trayectorias terminan por debajo de 3.500 y cuántas cruzan ese nivel en cualquier mes. Sirve para comparar escenarios cuando cambias plazo o volatilidad; el número 3.500 es una elección para el ejercicio.")
         s0 = float(m["rib"].iloc[-1])
         c1, c2, c3 = st.columns(3)
@@ -277,6 +374,10 @@ def page_reservas(m):
         k = st.columns(3)
         k[0].metric("Nivel actual", f"{s0:,.0f}"); k[1].metric("P(terminar bajo el umbral)", f"{rs['p_terminal']:.1%}")
         k[2].metric("P(cruzarlo algún mes)", f"{rs['p_cruce']:.1%}")
+        result_card("Cómo leer el escenario",
+                    f"Con umbral de {th:,.0f} millones USD y {hz} mes(es), "
+                    f"{rs['p_terminal']:.1%} de las trayectorias terminan debajo y {rs['p_cruce']:.1%} lo cruzan alguna vez. "
+                    "El umbral es elegido para este ejercicio, no es un mínimo oficial.")
         fan = rs["fan"]; x = list(range(len(fan))); fm = go.Figure()
         fm.add_trace(go.Scatter(x=x + x[::-1], y=list(fan.p95) + list(fan.p5[::-1]), fill="toself", fillcolor="rgba(70,108,80,.15)", line=dict(width=0), name="5–95%"))
         fm.add_trace(go.Scatter(x=x + x[::-1], y=list(fan.p75) + list(fan.p25[::-1]), fill="toself", fillcolor="rgba(70,108,80,.3)", line=dict(width=0), name="25–75%"))
@@ -301,8 +402,16 @@ def page_reservas(m):
 
 def page_inflacion(m):
     st.header("Inflación")
-    note("IPC e inflación", "El Índice de Precios al Consumidor (IPC) compara el costo de una canasta con el año base 2016=100. La inflación a 12 meses es el porcentaje que cambió ese índice frente al mismo mes del año anterior. Por eso un IPC que sigue subiendo puede coexistir con una inflación que baja: los precios aumentan, pero más despacio.")
-    example("Ejemplo cotidiano de inflación", "Si una canasta de alimentos, transporte y otros gastos costaba Bs 100 hace un año y hoy cuesta Bs 110, su precio subió 10 % en el ejemplo. La inflación oficial usa una canasta amplia y ponderada, no el precio de un solo producto ni exactamente esta canasta imaginaria.")
+    concept_cards([
+        ("🛒", "IPC", "Índice del costo de una canasta de consumo, con base 2016=100. Es un nivel de precios."),
+        ("📅", "Inflación 12 meses", "Cambio porcentual del IPC respecto del mismo mes del año anterior."),
+        ("🐢", "Si baja la inflación", "Los precios pueden seguir subiendo, pero a menor ritmo. El IPC no tiene que caer."),
+    ])
+    model_flow("Del dato al pronóstico", [
+        ("🛒", "IPC mensual", "Serie observada y patrón de los últimos años."),
+        ("🧩", "Descomposición + SARIMA", "Separa tendencia, estación y residuo; después proyecta el nivel."),
+        ("🔭", "IPC e inflación", "El IPC proyectado se compara con 12 meses atrás para obtener inflación implícita."),
+    ])
     st.write("**Lectura de los primeros gráficos.** A la izquierda está el nivel del IPC; a la derecha su variación interanual. Ambos proceden de las series mensuales del Excel del BCB.")
     s = m["ipc"][m.index >= "2005"]
     c1, c2 = st.columns(2)
@@ -323,6 +432,9 @@ def page_inflacion(m):
     st.write("La **fuerza de estacionalidad** resume cuánto de la variación residual se explica por el patrón anual. Un valor cercano a cero sugiere que ese patrón ayuda poco.")
     st.caption(f"Fuerza de la estacionalidad: {fc.seasonal_strength(s):.2f} (≥0,64 sería fuerte). "
                "La inflación boliviana está dominada por la tendencia y los quiebres, no por un ciclo anual.")
+    result_card("Patrón anual del IPC",
+                f"La fuerza estacional calculada es {fc.seasonal_strength(s):.2f}. "
+                "Cuanto más se acerca a cero, menos explica el patrón que se repite cada año.")
     r = get_sarima("ipc", 12)
     f = r["forecast"]["media"]
     full = pd.concat([m["ipc"], f])
@@ -331,13 +443,25 @@ def page_inflacion(m):
     note("SARIMA frente a Holt–Winters", "SARIMA proyecta el IPC a partir de su dependencia temporal y de patrones de 12 meses. Calculamos la inflación implícita comparando cada IPC proyectado con el de un año antes. Holt–Winters suaviza los datos recientes y actualiza nivel, tendencia y patrón anual; sirve como comparación y aquí tuvo mejor error reciente para IPC.")
     st.dataframe(pd.DataFrame({"IPC pronosticado": f.round(2), "IC inf": r["forecast"]["inf"].round(2),
                                "IC sup": r["forecast"]["sup"].round(2), "Inflación 12m implícita %": yoy.round(1)}).head(12), width="stretch")
+    result_card("Lectura del pronóstico",
+                f"A 12 meses, SARIMA estima un IPC de {f.iloc[-1]:.1f} y una inflación interanual implícita "
+                f"de {yoy.iloc[-1]:.1f} %. Son resultados del modelo, sujetos a sus supuestos.")
     st.caption("En la validación reciente, Holt-Winters pronosticó el IPC mejor que SARIMA y los intervalos fueron cortos (quiebre de régimen).")
 
 
 def page_simulador(m, d, collector):
     st.header("Simulador de riesgo cambiario")
     st.error(DISCLAIMER)
-    note("¿Para qué sirve?", "Permite imaginar cuánto podrían costar en bolivianos unos dólares comprados más adelante. El costo depende del monto, del tipo inicial, del plazo y de la variación diaria supuesta. Los números son escenarios matemáticos, no cotizaciones ni recomendaciones.")
+    concept_cards([
+        ("💵", "Monto y plazo", "Defines cuántos USD necesitarías y en cuántos días."),
+        ("🌊", "Volatilidad", "Mide el tamaño habitual de las variaciones diarias del tipo elegido."),
+        ("🎯", "Percentil 95", "Costo que solo el 5 % de escenarios simulados supera bajo estos supuestos."),
+    ])
+    model_flow("Así se construye el escenario", [
+        ("🎚️", "Tus controles", "Monto, tipo inicial, días, deriva y volatilidad."),
+        ("🎲", "GBM · Monte Carlo", "20.000 trayectorias matemáticas de precios futuros."),
+        ("💸", "Costo en Bs", "Percentiles del costo futuro y diferencia frente al costo de hoy."),
+    ])
     st.write("**Modelo GBM y Monte Carlo.** El movimiento browniano geométrico genera 20.000 posibles tipos de cambio futuros. **Deriva** es el cambio promedio diario supuesto; **volatilidad** es el tamaño habitual de los movimientos. El usuario puede tomar esta última del oficial BCB, de su recolector P2P si tiene suficientes días, o fijarla manualmente.")
     c1, c2 = st.columns(2)
     usd = c1.number_input("Monto en dólares (USD)", 100.0, 10_000_000.0, 10_000.0, 500.0)
@@ -369,6 +493,9 @@ def page_simulador(m, d, collector):
     k[0].metric("Costo hoy (Bs)", f"{out['hoy']:,.0f}")
     k[1].metric("Percentil 5", f"{out['p5']:,.0f}"); k[2].metric("Mediana", f"{out['p50']:,.0f}")
     k[3].metric("Percentil 95", f"{out['p95']:,.0f}", f"{out['var95_extra']:+,.0f} vs hoy", delta_color="inverse")
+    result_card("Qué significa el extremo alto",
+                f"Con los controles actuales, el costo hoy es Bs {out['hoy']:,.0f}; el percentil 95 "
+                f"del costo futuro es Bs {out['p95']:,.0f}. Son escenarios bajo los supuestos elegidos, no cotizaciones.")
     note("Distribución de costos", "Cada barra agrupa simulaciones con costos parecidos al final del plazo. Las líneas punteadas ubican el costo actual y los percentiles 5, 50 y 95. El ancho refleja el supuesto de volatilidad que elegiste.")
     fh = go.Figure(go.Histogram(x=out["sims"], nbinsx=60, marker_color=MOSS))
     for v, n in ((out["p5"], "P5"), (out["p50"], "P50"), (out["p95"], "P95"), (out["hoy"], "Hoy")):
@@ -379,7 +506,16 @@ def page_simulador(m, d, collector):
 
 def page_alertas(m):
     st.header("Alertas")
-    note("Cómo se generan", "El tablero busca tres señales: datos mensuales atrasados, cambios de estado del índice y observaciones muy distintas de las esperadas por los modelos SARIMA. Son avisos para revisar la serie y su fuente, no diagnósticos automáticos de un problema económico.")
+    concept_cards([
+        ("📆", "Dato atrasado", "El último mes del BCB queda a más de 75 días de hoy."),
+        ("🚦", "Cambio de color", "El índice cruza un corte del semáforo de un mes al siguiente."),
+        ("✨", "Anomalía SARIMA", "Un dato se aleja de lo esperado más de 2,5 desviaciones típicas del error."),
+    ])
+    model_flow("De la observación al aviso", [
+        ("📚", "Series observadas", "Fecha de actualización, índice y variables mensuales del BCB."),
+        ("🔍", "Reglas + SARIMA", "Buscamos retraso, cruce de estado o error inusualmente grande."),
+        ("🔔", "Alerta para revisar", "La señal invita a verificar el dato y el contexto; no diagnostica una crisis."),
+    ])
     note("¿Qué hace SARIMA en las alertas?", "SARIMA aprende patrones de los meses anteriores de reservas (RIB), depósitos en moneda extranjera, base monetaria e IPC. Estima un valor esperado para cada mes y compara ese valor con el observado. La diferencia se llama residuo o error del modelo. Los primeros 24 meses de residuos del ajuste se excluyen para evitar efectos de inicialización.")
     example("¿De dónde sale 2,5?", "El proyecto eligió 2,5 como regla de aviso; no es una cifra publicada por el BCB ni un número que SARIMA descubrió. A cada error se le resta el promedio de errores y se divide por su desviación típica. Si el resultado tiene magnitud mayor que 2,5, se marca como inusual. Por ejemplo, si un error típico fuese 4 unidades y el error de un mes fuese 11, el puntaje sería aproximadamente 2,75 y aparecería la alerta.")
     rows = []
@@ -405,7 +541,11 @@ def page_alertas(m):
 
 def page_variables(m):
     st.header("Variables y fuentes")
-    note("De dónde salen los números", "El Excel de Estadísticas Semanales del Banco Central de Bolivia contiene la historia mensual completa y observaciones semanales o diarias recientes. El proyecto extrae 18 variables mensuales seleccionadas; cada una conserva la fila del Excel, su fecha y su archivo de origen. Las series P2P y el TCO diario llegan por archivos externos separados.")
+    concept_cards([
+        ("🏛️", "BCB", "Excel semanal con historia mensual de reservas, dinero, depósitos, precios y tipos de cambio."),
+        ("🤝", "P2P", "Mediana histórica de anuncios vinculados a USDT de paralelo.bo; no se mezcla con otras fuentes."),
+        ("🧮", "Series calculadas", "Brecha, retornos, índice y bolivianización neutral se derivan de datos originales."),
+    ])
     with st.expander("Diccionario rápido para empezar desde cero"):
         terms = [
             ("BCB", "Banco Central de Bolivia: publica las estadísticas oficiales usadas aquí."),
@@ -463,6 +603,31 @@ def page_variables(m):
             ("SARIMA", "¿Qué nivel podría venir?", "Ajusta dependencia temporal y posible estacionalidad mensual.", "Pronóstico, intervalo, diagnósticos y MAPE.", "Reservas e Inflación"),
             ("Monte Carlo / GBM", "¿Qué rango de escenarios es compatible con los supuestos?", "Simula miles de trayectorias con deriva y volatilidad.", "Percentiles y probabilidades de cruzar un umbral.", "Reservas y Simulador"),
         ]
+        model_key = st.selectbox("🔎 Explora un modelo", [row[0] for row in models])
+        model_guides = {
+            "Markov": [("🏦", "RIB + bolivianización neutral", "Caída anual y cambio a seis meses, estandarizados."),
+                       ("🚦", "Índice → estados", "Percentiles producen Estable, Tensión o Crisis relativa; se cuentan transiciones."),
+                       ("🔮", "Probabilidades", "Matriz y distribución a 1, 3 y 6 meses; permanencia estimada.")],
+            "AR(1)": [("↔️", "Brecha diaria", "Diferencia porcentual entre mediana P2P y oficial comparable."),
+                      ("🌀", "AR(1)", "Relaciona la brecha de hoy con la de ayer; estima φ."),
+                      ("⏳", "Disipación", "Vida media, media de largo plazo y banda bajo el modelo.")],
+            "Levene": [("📈", "Retornos P2P", "Variaciones diarias comparables antes y después del cambio oficial."),
+                       ("⚖️", "Levene", "Contrasta la dispersión de los dos períodos."),
+                       ("📊", "Volatilidad", "Desviaciones, razón y valor p; no identifica causa.")],
+            "Correlación cruzada / Granger": [("↗️", "Retornos comunes", "Cambios P2P y oficial en los mismos días hábiles."),
+                                            ("🔎", "Rezagos", "Correlación cruzada y prueba predictiva de Granger."),
+                                            ("🧭", "Adelanto", "Rezago, correlación y p; asociación no es causalidad.")],
+            "Descomposición / Holt–Winters": [("🛒", "IPC mensual", "Nivel de precios publicado en el Excel BCB."),
+                                              ("🧩", "Separar + suavizar", "Tendencia, estación y residuo; Holt–Winters sirve como referencia."),
+                                              ("🌦️", "Patrón y error", "Fuerza estacional y desempeño frente al pronóstico SARIMA.")],
+            "SARIMA": [("📅", "Serie mensual", "RIB, depósitos ME, base monetaria o IPC."),
+                       ("🧩", "SARIMA", "Dependencia temporal, diferencias y posible estación anual."),
+                       ("📈", "Pronóstico", "Nivel futuro, intervalo y diagnóstico de errores.")],
+            "Monte Carlo / GBM": [("🎚️", "Nivel y supuestos", "RIB o tipo de cambio inicial; plazo, deriva y volatilidad."),
+                                  ("🎲", "Trayectorias", "GBM genera muchos caminos matemáticos."),
+                                  ("🎯", "Escenarios", "Percentiles y probabilidad de cruzar un umbral elegido.")],
+        }
+        model_flow(f"Ruta visual · {model_key}", model_guides[model_key])
         st.dataframe(pd.DataFrame(models, columns=["Modelo", "Para qué sirve", "Cómo funciona", "Qué resultado muestra", "Pantalla"]),
                      width="stretch", hide_index=True)
         st.caption("Un valor p pequeño no demuestra causa económica. Los pronósticos y escenarios dependen de la muestra y de los supuestos del modelo.")
@@ -471,6 +636,11 @@ def page_variables(m):
 
 def page_metodologia():
     st.header("Metodología")
+    model_flow("Mapa de la investigación", [
+        ("🏛️", "Fuentes verificadas", "Excel BCB, TCO diario y mediana P2P observada con procedencia separada."),
+        ("🧮", "Series y modelos", "Calculamos índice y brecha; ajustamos Markov, AR(1), SARIMA y escenarios."),
+        ("💡", "Interpretación", "Leemos estados, persistencia, pronósticos y límites de cada supuesto."),
+    ])
     note("Cómo se organiza la investigación", "Primero se obtienen y verifican los Excel del BCB; luego se construyen series mensuales y diarias, se revisan sus propiedades y se ajustan modelos. Las hipótesis H1, H3 y H5 usan P2P observado; los datos DEMO no entran en los resultados académicos.")
     st.markdown("""
 | Capítulo | Qué se usa aquí |
@@ -506,6 +676,7 @@ def main():
     stt = data.data_status(m)
     st.sidebar.caption(f"Datos BCB hasta **{stt['ultimo_mes']:%b %Y}** · {stt['n_meses']} meses")
     st.sidebar.caption(f"Días con paralelo real: **{len(gap_real)}**")
+    st.sidebar.caption("Herramienta académica · no es asesoría financiera.")
     {"Semáforo del sistema": lambda: page_semaforo(m, gap_real),
      "Brecha cambiaria": lambda: page_brecha(m, d, gap_df, is_demo),
      "Reservas y depósitos": lambda: page_reservas(m),

@@ -27,7 +27,11 @@ def test_demo_brecha(app):
     app.sidebar.toggle[0].set_value(True)
     app.sidebar.radio[0].set_value("Brecha cambiaria").run()
     assert not app.exception, [e.value for e in app.exception]
-    assert any("vida media" in m.label.lower() for m in app.metric)
+    # Si ya existe P2P real suficiente, el interruptor no reemplaza la serie observada.
+    if any("DATOS DEMO SIMULADOS" in e.value for e in app.error):
+        assert not any("vida media" in m.label.lower() for m in app.metric)
+    else:
+        assert any("vida media" in m.label.lower() for m in app.metric)
     app.sidebar.toggle[0].set_value(False).run()
 
 

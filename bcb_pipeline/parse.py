@@ -15,28 +15,52 @@ HDR_ROW_A, HDR_ROW_B = 3, 4  # fila 3: fecha mensual o "Semana n"; fila 4: fecha
 FIRST_ROW = 6
 LABEL_COL, SECTION_COL = 4, 3
 
-# Variables clave: nombre -> (fila en el layout de 2026, regex que debe cumplir la etiqueta).
-# Si el BCB mueve filas, validate_layout() avisa y se ajusta aquí.
+# Variables clave: layout vigente desde Semanal_2026_47.
 KEY_VARIABLES: dict[str, tuple[int, str]] = {
     "base_monetaria": (8, r"base monetaria"),
-    "ipc": (70, r".*"),
-    "inflacion_12m": (73, r".*"),
-    "ahorro_mn": (87, r"moneda nacional"),
-    "ahorro_me": (89, r"moneda extranjera"),
-    "bolivianizacion_ahorro": (90, r"bolivianizaci"),
-    "depositos_mn": (92, r"moneda nacional"),
-    "depositos_me": (94, r"moneda extranjera"),
-    "bolivianizacion_depositos": (95, r"bolivianizaci"),
-    "rib": (141, r"reservas internacionales brutas"),
-    "rin": (158, r"reservas internacionales netas"),
-    "bolsin_sf": (167, r"bols[ií]n - sistema financiero"),
-    "ventas_directas_sf": (169, r"ventas directas - sistema financiero"),
-    "compras_bcb_sf": (171, r"compras de d[oó]lares"),
-    "tc_fijo_bolsin": (177, r"bols[ií]n"),
-    "tc_referencial_venta": (180, r"referencial de venta"),
-    "tc_oficial": (179, r"tipo de cambio"),
-    "tcr": (182, r"tipo de cambio real"),
+    "ipc": (71, r"[íi]ndice de precios al consumidor"),
+    "inflacion_12m": (74, r"variaci[oó]n a doce meses inflaci[oó]n total"),
+    "ahorro_mn": (88, r"moneda nacional"),
+    "ahorro_me": (90, r"moneda extranjera"),
+    "bolivianizacion_ahorro": (91, r"bolivianizaci"),
+    "depositos_mn": (93, r"moneda nacional"),
+    "depositos_me": (95, r"moneda extranjera"),
+    "bolivianizacion_depositos": (96, r"bolivianizaci"),
+    "rib": (142, r"reservas internacionales brutas"),
+    "rin": (159, r"reservas internacionales netas"),
+    "bolsin_sf": (168, r"bols[ií]n - sistema financiero"),
+    "ventas_directas_sf": (170, r"ventas directas - sistema financiero"),
+    "compras_bcb_sf": (172, r"compras de d[oó]lares"),
+    "tc_fijo_bolsin": (178, r"bols[ií]n"),
+    "tc_referencial_venta": (181, r"referencial de venta"),
+    "tc_oficial": (180, r"tipo de cambio oficial"),
+    "tcr": (183, r"tipo de cambio real"),
 }
+
+# Los archivos anteriores siguen presentes en la historia semanal/diaria.
+LEGACY_KEY_VARIABLES = {
+    name: (row - (0 if name == "base_monetaria" else 1), rx)
+    for name, (row, rx) in KEY_VARIABLES.items()
+}
+
+
+def key_rows(catalog: pd.DataFrame) -> dict[str, int]:
+    """Selecciona el layout comprobando las etiquetas, sin confiar solo en la fecha."""
+    labels = dict(zip(catalog["row"], catalog["label"]))
+    for layout in (KEY_VARIABLES, LEGACY_KEY_VARIABLES):
+        if all(row in labels and re.search(rx, labels[row], re.I)
+               for row, rx in layout.values()):
+            return {name: row for name, (row, _) in layout.items()}
+    raise ValueError("Layout BCB desconocido: revisar KEY_VARIABLES con check-layout")
+
+
+def source_key_rows(source_file: str) -> dict[str, int]:
+    """Mapeo de archivos semanales ya acumulados, incluso sin Excel crudo en CI."""
+    m = re.fullmatch(r"Semanal_(\d{4})_(\d{2})\.xlsx", str(source_file))
+    if not m:
+        raise ValueError(f"Archivo BCB sin versión reconocible: {source_file}")
+    layout = KEY_VARIABLES if (int(m[1]), int(m[2])) >= (2026, 47) else LEGACY_KEY_VARIABLES
+    return {name: row for name, (row, _) in layout.items()}
 
 
 def _clean(s) -> str | None:
@@ -105,6 +129,11 @@ def parse_workbook(path: str | Path) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 def validate_layout(catalog: pd.DataFrame) -> list[str]:
     """Avisa si las filas de KEY_VARIABLES ya no coinciden con las etiquetas esperadas."""
+    try:
+        key_rows(catalog)
+        return []
+    except ValueError:
+        pass
     labels = dict(zip(catalog["row"], catalog["label"]))
     issues = []
     for name, (row, rx) in KEY_VARIABLES.items():

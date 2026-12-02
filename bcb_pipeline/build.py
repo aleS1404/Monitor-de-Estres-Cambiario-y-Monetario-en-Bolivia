@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .parse import KEY_VARIABLES, parse_workbook, validate_layout
+from .parse import key_rows, parse_workbook, source_key_rows
 
 FILE_RE = re.compile(r"Semanal_(\d{4})_(\d{2})\.xlsx$")
 
@@ -18,6 +18,35 @@ def _sorted_files(raw_dir: Path) -> list[Path]:
         if m:
             items.append(((int(m.group(1)), int(m.group(2))), p))
     return [p for _, p in sorted(items)]
+
+
+def build_key_tables(monthly: pd.DataFrame, weekly_daily: pd.DataFrame,
+                     catalog: pd.DataFrame, out_dir: Path) -> dict[str, Path]:
+    """Reconstruye las tablas clave desde los datos largos y el layout validado."""
+    rows = key_rows(catalog)
+    inv = {row: name for name, row in rows.items()}
+    mk = monthly[monthly["row"].isin(inv)].assign(var=lambda d: d["row"].map(inv))
+    mk = mk[mk["freq"] == "M"].pivot(index="date", columns="var", values="value").sort_index()
+    required = {"rib", "ipc", "depositos_mn", "depositos_me", "tc_oficial"}
+    if not required <= set(mk.columns):
+        raise ValueError(f"Faltan variables BCB: {sorted(required - set(mk.columns))}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = {"monthly_key": out_dir / "monthly_key.csv"}
+    mk.to_csv(paths["monthly_key"])
+
+    if len(weekly_daily):
+        parts = []
+        for source, part in weekly_daily.groupby("source_file"):
+            source_inv = {row: name for name, row in source_key_rows(source).items()}
+            selected = part[part["row"].isin(source_inv)].copy()
+            selected["var"] = selected["row"].map(source_inv)
+            parts.append(selected)
+        keyed = pd.concat(parts, ignore_index=True)
+        keyed = keyed.sort_values("source_file").drop_duplicates(["freq", "date", "var"], keep="last")
+        dk = keyed.pivot(index=["freq", "date"], columns="var", values="value").sort_index()
+        paths["daily_key"] = out_dir / "daily_key.csv"
+        dk.to_csv(paths["daily_key"])
+    return paths
 
 
 def build(raw_dir: Path, out_dir: Path, keep_vintages: bool = False) -> dict[str, Path]:
@@ -36,8 +65,7 @@ def build(raw_dir: Path, out_dir: Path, keep_vintages: bool = False) -> dict[str
 
     latest = files[-1]
     long_latest, catalog = parse_workbook(latest)
-    for issue in validate_layout(catalog):
-        print(f"  ! layout: {issue}")
+    key_rows(catalog)  # falla antes de sobrescribir datos si el BCB cambió el layout
 
     monthly = long_latest[long_latest["freq"].isin(["A", "M"])].copy()
 
@@ -62,29 +90,23 @@ def build(raw_dir: Path, out_dir: Path, keep_vintages: bool = False) -> dict[str
     prev_path = out_dir / "weekly_daily_long.csv"
     if prev_path.exists() and len(wd_last):      # acumula entre ejecuciones (CI no conserva los Excel crudos)
         prev = pd.read_csv(prev_path, parse_dates=["date"])
-        wd_last = (pd.concat([prev, wd_last], ignore_index=True)
+        wd_combined = pd.concat([prev, wd_last], ignore_index=True)
+        wd_last = (wd_combined
                    .drop_duplicates(["row", "freq", "date"], keep="last")
                    .sort_values(["row", "freq", "date"]).reset_index(drop=True))
+    else:
+        wd_combined = wd_last
 
     paths = {}
     catalog.to_csv(paths.setdefault("catalog", out_dir / "catalog.csv"), index=False)
     monthly.to_csv(paths.setdefault("monthly_long", out_dir / "monthly_long.csv"), index=False)
     wd_last.to_csv(paths.setdefault("weekly_daily_long", out_dir / "weekly_daily_long.csv"), index=False)
 
-    rows = {name: r for name, (r, _) in KEY_VARIABLES.items()}
-    inv = {r: n for n, r in rows.items()}
-    mk = monthly[monthly["row"].isin(inv)].assign(var=lambda d: d["row"].map(inv))
-    mk = mk[mk["freq"] == "M"].pivot(index="date", columns="var", values="value").sort_index()
-    mk.to_csv(paths.setdefault("monthly_key", out_dir / "monthly_key.csv"))
-
-    if len(wd_last):
-        dk = wd_last[wd_last["row"].isin(inv)].assign(var=lambda d: d["row"].map(inv))
-        dk = dk.pivot_table(index=["freq", "date"], columns="var", values="value").sort_index()
-        dk.to_csv(paths.setdefault("daily_key", out_dir / "daily_key.csv"))
+    paths.update(build_key_tables(monthly, wd_combined, catalog, out_dir))
 
     if keep_vintages and len(wd_all):
         wd_all.to_csv(paths.setdefault("vintages", out_dir / "vintages.csv.gz"), index=False)
 
     print(f"Archivos usados: {len(files)} (más reciente: {latest.name})")
-    print(f"Mensual: {mk.index.min().date()} -> {mk.index.max().date()} | filas weekly/daily: {len(wd_last)}")
+    print(f"Mensual: {monthly.date.min().date()} -> {monthly.date.max().date()} | filas weekly/daily: {len(wd_last)}")
     return paths
