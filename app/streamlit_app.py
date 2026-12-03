@@ -29,17 +29,14 @@ PAGES = ["Semáforo del sistema", "Brecha cambiaria", "Reservas y depósitos", "
          "Simulador de riesgo", "Alertas", "Variables y fuentes", "Metodología"]
 
 
-# ---------------------------------------------------------------- datos (con caché)
-@st.cache_data(show_spinner=False, ttl=3600)
+# ---------------------------------------------------------------- datos
 def get_data():
     m, d = data.load_monthly(), data.load_daily_key()
     col, pdf = data.load_p2p()
     return m, d, col, pdf
 
 
-@st.cache_data(show_spinner=False, ttl=3600)
-def get_gap(use_demo: bool):
-    m, d, col, pdf = get_data()
+def get_gap(m, d, col, pdf, use_demo: bool):
     g = data.build_gap(m, d, col, pdf, external=data.load_external_parallel(),
                        official_tco=data.load_bcb_tco())
     if len(g) < gp.MIN_OBS and use_demo:
@@ -48,14 +45,12 @@ def get_gap(use_demo: bool):
 
 
 @st.cache_data(show_spinner="Ajustando SARIMA (Box-Jenkins)…")
-def get_sarima(col: str, steps: int):
-    m = get_data()[0]
+def get_sarima(m: pd.DataFrame, col: str, steps: int):
     r = fc.full_analysis(m, col, steps=steps)
     return {"y": r["y"], "forecast": r["forecast"], "diag": r["diag"], "anom": r["anom"],
             "order": r["spec"].order, "sorder": r["spec"].seasonal_order}
 
 
-@st.cache_data(show_spinner=False)
 def get_results():
     p = ROOT / "reports" / "results.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
@@ -329,7 +324,7 @@ def page_reservas(m):
     steps = c2.slider("Horizonte (meses)", 3, 18, 12)
     selected = next(item for item in VARIABLES if item[0] == col)
     note(f"{opts[col]} · modelo SARIMA", f"{selected[4]} El gráfico toma el historial mensual del Excel del BCB y ajusta un SARIMA a logaritmos desde 2005. Este modelo usa patrones propios de meses anteriores, diferencias para estabilizar la serie y, si ayuda, una parte estacional de 12 meses. La línea futura es una estimación y la franja muestra un intervalo del 95 % bajo el modelo.")
-    r = get_sarima(col, steps)
+    r = get_sarima(m, col, steps)
     y, f = np.exp(r["y"]), r["forecast"]
     fig = go.Figure(); h = y.iloc[-96:]
     line(fig, h.index, h, "Observado", line=dict(color=PINE))
@@ -435,7 +430,7 @@ def page_inflacion(m):
     result_card("Patrón anual del IPC",
                 f"La fuerza estacional calculada es {fc.seasonal_strength(s):.2f}. "
                 "Cuanto más se acerca a cero, menos explica el patrón que se repite cada año.")
-    r = get_sarima("ipc", 12)
+    r = get_sarima(m, "ipc", 12)
     f = r["forecast"]["media"]
     full = pd.concat([m["ipc"], f])
     yoy = (full / full.shift(12) - 1).loc[f.index] * 100
@@ -527,7 +522,7 @@ def page_alertas(m):
     if len(s) > 1 and s.iloc[-1] != s.iloc[-2]:
         rows.append({"tipo": "Estado", "detalle": f"Cambio de estado: {mk.ESTADOS[int(s.iloc[-2])]} → {mk.ESTADOS[int(s.iloc[-1])]} en {s.index[-1]:%b %Y}."})
     for col in ("rib", "depositos_me", "base_monetaria", "ipc"):
-        a = get_sarima(col, 6)["anom"]
+        a = get_sarima(m, col, 6)["anom"]
         rec = a[a.anomalia & (a.index >= a.index.max() - pd.DateOffset(months=24))]
         for dt_, z in rec["residuo_z"].items():
             rows.append({"tipo": "Anomalía", "detalle": f"{data.NOMBRES.get(col, col)}: residuo z={z:+.1f} en {dt_:%b %Y}"})
@@ -671,10 +666,14 @@ def main():
     page = st.sidebar.radio("Pantalla", PAGES, key="page")
     use_demo = st.sidebar.toggle("Datos DEMO simulados de la brecha", value=False,
                                  help="Solo para ver la pantalla mientras no haya historial P2P real.")
-    gap_df, is_demo = get_gap(use_demo)
+    gap_df, is_demo = get_gap(m, d, col, pdf, use_demo)
     gap_real = gap_df if not is_demo else pd.DataFrame()
     stt = data.data_status(m)
-    st.sidebar.caption(f"Datos BCB hasta **{stt['ultimo_mes']:%b %Y}** · {stt['n_meses']} meses")
+    st.sidebar.caption(f"Cierre mensual BCB **{stt['ultimo_mes']:%b %Y}** · {stt['n_meses']} meses")
+    if not d.empty:
+        ultimo_dia = d.loc[d["freq"].eq("D"), "date"].max()
+        if pd.notna(ultimo_dia):
+            st.sidebar.caption(f"Último dato diario en el Excel del BCB **{ultimo_dia:%d/%m/%Y}**")
     st.sidebar.caption(f"Días con paralelo real: **{len(gap_real)}**")
     st.sidebar.caption("Herramienta académica · no es asesoría financiera.")
     {"Semáforo del sistema": lambda: page_semaforo(m, gap_real),
